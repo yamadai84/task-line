@@ -27,12 +27,6 @@
   .head-row h1 { font-size: 17px; margin: 0; flex: 1; }
   .save-state { font-size: 12px; color: var(--sub); white-space: nowrap; }
   .save-state.err { color: var(--red); }
-  .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 8px -16px 0; padding: 0 16px 2px; scrollbar-width: none; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .tab {
-    flex: none; padding: 5px 12px; border-radius: 999px; background: var(--bg); font-size: 13px; color: var(--sub);
-  }
-  .tab.on { background: var(--text); color: #fff; }
   .note { font-size: 12px; color: var(--sub); margin-top: 6px; }
 
   main { padding: 12px 12px 0; max-width: 640px; margin: 0 auto; }
@@ -131,7 +125,7 @@
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
 
   const S = {
-    data: null,        // サーバーから読んだ全員分
+    data: null,        // サーバーから読んだリスト
     view: null,        // 表示中のメンバー userId
     mine: null,        // 自分のリスト { name, comment, sections }
     adding: null,      // 追加入力中の { si, sub }
@@ -165,7 +159,7 @@
   async function reload() {
     const res = await api({ action: 'load' });
     S.data = res.data;
-    const me = S.data.members.find(m => m.userId === S.data.me);
+    const me = S.data.owner;
     const showComment = me.comment && me.commentAt > S.data.lastSentAt;
     S.mine = {
       name: me.name,
@@ -175,7 +169,6 @@
         tasks: s.tasks.filter(t => !(t.status === '完了' && t.doneAt && t.doneAt <= S.data.lastSentAt)),
       })),
     };
-    if (!S.view) S.view = S.data.me;
     render();
   }
 
@@ -197,7 +190,7 @@
     renderSaveState();
     try {
       await api({ action: 'save', name: S.mine.name, comment: S.mine.comment, sections: S.mine.sections });
-      const me = S.data.members.find(m => m.userId === S.data.me);
+      const me = S.data.owner;
       me.name = S.mine.name; me.sections = S.mine.sections; me.updatedAt = Date.now();
     } catch (e) {
       S.saveError = e.message; S.dirty = true;
@@ -229,19 +222,14 @@
   }
 
   function render() {
-    const mine = S.view === S.data.me;
-    const member = S.data.members.find(m => m.userId === S.view);
-    const sections = mine ? S.mine.sections : member.sections;
+    const mine = S.data.editable;
+    const member = S.data.owner;
+    const sections = S.mine.sections;
     const y = window.scrollY;
 
-    let h = '<header><div class="head-row"><h1>タスク ' + todayLabel() + '</h1>';
+    let h = '<header><div class="head-row"><h1>' + (member.name ? esc(member.name) + ' ' : '') + 'タスク ' + todayLabel() + '</h1>';
     h += mine ? '<span id="save-state" class="save-state"></span>' : '<span class="save-state">閲覧のみ</span>';
-    h += '</div><div class="tabs">';
-    S.data.members.forEach(m => {
-      const label = m.userId === S.data.me ? '自分' : m.name;
-      h += '<button class="tab' + (m.userId === S.view ? ' on' : '') + '" data-act="view" data-id="' + esc(m.userId) + '">' + esc(label) + '</button>';
-    });
-    h += '</div><div class="note">平日' + esc(S.data.sendTime) + 'に全員分をグループへ送信します</div></header><main>';
+    h += '</div><div class="note">平日' + esc(S.data.sendTime) + 'にグループへ送信します</div></header><main>';
 
     if (mine) {
       h += '<div class="me-box"><div class="me-name">' + esc(S.mine.name) + ' <button data-act="rename">名前を変える</button></div>';
@@ -251,7 +239,7 @@
     }
 
     if (!sections.length) {
-      h += '<div class="empty">' + (mine ? 'まだタスクがありません。<br>下の「案件を追加」か「テキストから取り込む」で始めましょう。' : 'タスクがありません') + '</div>';
+      h += '<div class="empty">' + (mine ? 'まだタスクがありません。<br>下の「案件を追加」か「テキストから取り込む」で始めましょう。' : 'まだタスクがありません') + '</div>';
     }
 
     sections.forEach((s, si) => {
@@ -370,8 +358,7 @@
       S.adding = null;
       render();
     }
-    if (act === 'view') { S.view = el.dataset.id; S.adding = null; render(); window.scrollTo(0, 0); }
-    else if (act === 'toggle') {
+    if (act === 'toggle') {
       const t = S.mine.sections[si].tasks[ti];
       if (t.status === '完了') { t.status = t.prevStatus || ''; t.doneAt = 0; }
       else { t.prevStatus = t.status; t.status = '完了'; t.doneAt = Date.now(); }
@@ -520,7 +507,7 @@
         const v = sh.querySelector('#f-name').value.trim();
         if (!v) return;
         S.mine.name = v;
-        S.data.members.find(m => m.userId === S.data.me).name = v;
+        S.data.owner.name = v;
         scheduleSave(); render(); close();
       };
     });
@@ -625,18 +612,16 @@
   function mockApi(body) {
     if (!MOCK_DB) {
       const sample = parseText('YAMADAI\n寝落ちました🙏🏼\n\n※ = 優先タスク\n\n■Out Hedge\n・タスク洗い出し 進行中\n・ヒナノさんと支払いについて連携\n・SNS UP\n\n■ONE\'S\nいったん完\n\n■USBN\n［クラファン関連］\n・リターン管理 進行中\n・各リターン案内文など叩く ⚠️\n・メール ⚠️\n\n［ロジ周り］\n・リリース 進行中\n・写真\n\n■NXG GAMES\n・写真納品 12/7まで\n\n■JJRU企画広報\n・12月スケジュール ✅\n・イントラ投稿作成', 'YAMADAI');
+      const viewer = new URLSearchParams(location.search).get('mock') === 'view';
       MOCK_DB = {
-        me: 'U1', sendTime: '23:59', lastSentAt: Date.now() - 3600e3,
-        members: [
-          { userId: 'U1', name: 'YAMADAI', comment: sample.comment, commentAt: Date.now(), updatedAt: Date.now(), sections: sample.sections },
-          { userId: 'U2', name: 'ヒナノ', comment: '', commentAt: 0, updatedAt: 0, sections: [{ name: 'Out Hedge', memo: '', tasks: [{ text: '支払い確認', sub: '', status: '進行中', pri: true, memo: '', doneAt: 0 }] }] },
-        ],
+        me: viewer ? 'U2' : 'U1', editable: !viewer, sendTime: '23:59', lastSentAt: Date.now() - 3600e3,
+        owner: { userId: 'U1', name: 'YAMADAI', comment: sample.comment, commentAt: Date.now(), updatedAt: Date.now(), sections: sample.sections },
       };
     }
     return new Promise(resolve => setTimeout(() => {
       if (body.action === 'load') resolve({ ok: true, data: JSON.parse(JSON.stringify(MOCK_DB)) });
       else if (body.action === 'save') {
-        const me = MOCK_DB.members[0];
+        const me = MOCK_DB.owner;
         me.name = body.name; me.comment = body.comment; me.sections = JSON.parse(JSON.stringify(body.sections));
         resolve({ ok: true });
       } else if (body.action === 'preview') {
