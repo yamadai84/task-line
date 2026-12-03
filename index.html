@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>タスクリスト</title>
+<style>
+  :root {
+    --bg: #f2f3f5; --card: #fff; --text: #1d1d1f; --sub: #6b6f76; --line: #e3e5e8;
+    --green: #06c755; --blue: #2f6fde; --red: #d93a3a; --done: #a3a7ad;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    font-size: 15px; line-height: 1.5; padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input, textarea, select { font: inherit; font-size: 16px; color: inherit; }
+
+  header {
+    position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 10px 16px 8px;
+  }
+  .head-row { display: flex; align-items: center; gap: 8px; }
+  .head-row h1 { font-size: 17px; margin: 0; flex: 1; }
+  .save-state { font-size: 12px; color: var(--sub); white-space: nowrap; }
+  .save-state.err { color: var(--red); }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 8px -16px 0; padding: 0 16px 2px; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none; padding: 5px 12px; border-radius: 999px; background: var(--bg); font-size: 13px; color: var(--sub);
+  }
+  .tab.on { background: var(--text); color: #fff; }
+  .note { font-size: 12px; color: var(--sub); margin-top: 6px; }
+
+  main { padding: 12px 12px 0; max-width: 640px; margin: 0 auto; }
+  .me-box { background: var(--card); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .me-name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .me-name button { font-size: 12px; color: var(--blue); font-weight: 400; }
+  .comment {
+    width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; resize: none;
+    min-height: 40px; background: #fafafa;
+  }
+  .comment-view { margin-top: 4px; color: var(--sub); white-space: pre-wrap; }
+
+  .sec { background: var(--card); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+  .sec-head { display: flex; align-items: center; padding: 10px 8px 6px 12px; gap: 6px; }
+  .sec-name { flex: 1; font-weight: 700; font-size: 15px; }
+  .sec-count { font-size: 12px; color: var(--sub); font-weight: 400; margin-left: 4px; }
+  .icon-btn { width: 32px; height: 32px; border-radius: 6px; color: var(--sub); font-size: 18px; line-height: 32px; text-align: center; }
+  .icon-btn:active { background: var(--bg); }
+  .sec-memo { padding: 0 12px 6px; font-size: 13px; color: var(--sub); white-space: pre-wrap; }
+  .sub { padding: 6px 12px 2px; font-size: 12px; color: var(--sub); font-weight: 600; }
+
+  .task { display: flex; align-items: flex-start; gap: 10px; padding: 7px 12px; border-top: 1px solid #f3f4f6; }
+  .check {
+    flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #c5c8cd; margin-top: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .check svg { width: 14px; height: 14px; opacity: 0; }
+  .task.done .check { background: var(--green); border-color: var(--green); }
+  .task.done .check svg { opacity: 1; }
+  .task-body { flex: 1; min-width: 0; text-align: left; padding-top: 1px; }
+  .task-text { word-break: break-word; }
+  .task.done .task-text { color: var(--done); text-decoration: line-through; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--bg); color: var(--sub); }
+  .badge.doing { background: #e8f0fd; color: var(--blue); }
+  .badge.pri { background: #fdecec; color: var(--red); }
+  .task.done .badge { opacity: .5; }
+
+  .add-row { display: block; width: 100%; text-align: left; padding: 8px 12px 8px 46px; color: var(--sub); font-size: 14px; border-top: 1px solid #f3f4f6; }
+  .add-input-wrap { display: flex; gap: 6px; padding: 6px 12px 8px 46px; border-top: 1px solid #f3f4f6; }
+  .add-input-wrap input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .add-input-wrap button { padding: 0 12px; border-radius: 6px; background: var(--green); color: #fff; font-size: 14px; }
+
+  .bottom-actions { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 24px; }
+  .btn {
+    display: block; width: 100%; padding: 11px; border-radius: 10px; background: var(--card); text-align: center;
+    font-size: 15px; border: 1px solid var(--line);
+  }
+  .btn.primary { background: var(--green); color: #fff; border-color: var(--green); font-weight: 600; }
+  .btn.danger { color: var(--red); }
+  .row2 { display: flex; gap: 8px; }
+  .row2 .btn { flex: 1; }
+  .empty { text-align: center; color: var(--sub); padding: 28px 12px; }
+
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet {
+    background: var(--card); width: 100%; max-width: 640px; border-radius: 14px 14px 0 0; max-height: 88vh; overflow-y: auto;
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  .sheet h2 { font-size: 16px; margin: 0 0 12px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 4px; }
+  .field input[type=text], .field textarea, .field select {
+    width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff;
+  }
+  .field textarea { resize: vertical; min-height: 60px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; padding: 8px 0; font-size: 14px; border-left: 1px solid var(--line); }
+  .seg button:first-child { border-left: 0; }
+  .seg button.on { background: var(--text); color: #fff; }
+  .toggle { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  .toggle input { width: 20px; height: 20px; accent-color: var(--red); }
+  .sheet .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+  pre.preview { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 13px; background: var(--bg); padding: 10px; border-radius: 8px; margin: 0 0 12px; }
+  .hint { font-size: 12px; color: var(--sub); margin: -4px 0 10px; }
+
+  .center { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; color: var(--sub); }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
+    background: rgba(29,29,31,.92); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; max-width: 90vw;
+  }
+</style>
+</head>
+<body>
+<div id="app"><div class="center">読み込み中…</div></div>
+
+<script src="config.js"></script>
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const CFG = window.TASK_CONFIG || {};
+  const MOCK = new URLSearchParams(location.search).has('mock');
+  const app = document.getElementById('app');
+  const WD = ['日', '月', '火', '水', '木', '金', '土'];
+
+  const S = {
+    data: null,        // サーバーから読んだ全員分
+    view: null,        // 表示中のメンバー userId
+    mine: null,        // 自分のリスト { name, comment, sections }
+    adding: null,      // 追加入力中の { si, sub }
+    saveTimer: null, saving: false, dirty: false, saveError: '',
+  };
+
+  // ===== 通信 =====
+
+  async function api(body) {
+    if (MOCK) return mockApi(body);
+    body.token = liff.getAccessToken();
+    const res = await fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(body) });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || '通信に失敗しました');
+    return json;
+  }
+
+  async function start() {
+    try {
+      if (!MOCK) {
+        if (!CFG.LIFF_ID || !CFG.API_URL) throw new Error('config.js の LIFF_ID と API_URL を設定してください');
+        await liff.init({ liffId: CFG.LIFF_ID });
+        if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      }
+      await reload();
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
+  async function reload() {
+    const res = await api({ action: 'load' });
+    S.data = res.data;
+    const me = S.data.members.find(m => m.userId === S.data.me);
+    const showComment = me.comment && me.commentAt > S.data.lastSentAt;
+    S.mine = {
+      name: me.name,
+      comment: showComment ? me.comment : '',
+      sections: me.sections.map(s => ({
+        name: s.name, memo: s.memo,
+        tasks: s.tasks.filter(t => !(t.status === '完了' && t.doneAt && t.doneAt <= S.data.lastSentAt)),
+      })),
+    };
+    if (!S.view) S.view = S.data.me;
+    render();
+  }
+
+  function showError(msg) {
+    app.innerHTML = '<div class="center"><div>' + esc(msg) + '</div><button class="btn" style="max-width:240px" id="retry">再読み込み</button></div>';
+    document.getElementById('retry').onclick = () => location.reload();
+  }
+
+  function scheduleSave() {
+    S.dirty = true;
+    renderSaveState();
+    clearTimeout(S.saveTimer);
+    S.saveTimer = setTimeout(save, 700);
+  }
+
+  async function save() {
+    if (S.saving) { S.saveTimer = setTimeout(save, 400); return; }
+    S.saving = true; S.dirty = false; S.saveError = '';
+    renderSaveState();
+    try {
+      await api({ action: 'save', name: S.mine.name, comment: S.mine.comment, sections: S.mine.sections });
+      const me = S.data.members.find(m => m.userId === S.data.me);
+      me.name = S.mine.name; me.sections = S.mine.sections; me.updatedAt = Date.now();
+    } catch (e) {
+      S.saveError = e.message; S.dirty = true;
+      toast('保存できませんでした：' + e.message);
+    }
+    S.saving = false;
+    renderSaveState();
+  }
+
+  window.addEventListener('beforeunload', e => { if (S.dirty || S.saving) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ===== 表示 =====
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function todayLabel() {
+    const d = new Date();
+    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ')';
+  }
+
+  function renderSaveState() {
+    const el = document.getElementById('save-state');
+    if (!el) return;
+    if (S.saveError) { el.textContent = '未保存'; el.className = 'save-state err'; el.onclick = save; return; }
+    el.className = 'save-state'; el.onclick = null;
+    el.textContent = S.saving || S.dirty ? '保存中…' : '保存済み';
+  }
+
+  function render() {
+    const mine = S.view === S.data.me;
+    const member = S.data.members.find(m => m.userId === S.view);
+    const sections = mine ? S.mine.sections : member.sections;
+    const y = window.scrollY;
+
+    let h = '<header><div class="head-row"><h1>タスク ' + todayLabel() + '</h1>';
+    h += mine ? '<span id="save-state" class="save-state"></span>' : '<span class="save-state">閲覧のみ</span>';
+    h += '</div><div class="tabs">';
+    S.data.members.forEach(m => {
+      const label = m.userId === S.data.me ? '自分' : m.name;
+      h += '<button class="tab' + (m.userId === S.view ? ' on' : '') + '" data-act="view" data-id="' + esc(m.userId) + '">' + esc(label) + '</button>';
+    });
+    h += '</div><div class="note">平日' + esc(S.data.sendTime) + 'に全員分をグループへ送信します</div></header><main>';
+
+    if (mine) {
+      h += '<div class="me-box"><div class="me-name">' + esc(S.mine.name) + ' <button data-act="rename">名前を変える</button></div>';
+      h += '<textarea class="comment" id="comment" rows="1" placeholder="ひとこと（例：寝落ちました🙏🏼）">' + esc(S.mine.comment) + '</textarea></div>';
+    } else if (member.comment && member.commentAt > S.data.lastSentAt) {
+      h += '<div class="me-box"><div class="me-name">' + esc(member.name) + '</div><div class="comment-view">' + esc(member.comment) + '</div></div>';
+    }
+
+    if (!sections.length) {
+      h += '<div class="empty">' + (mine ? 'まだタスクがありません。<br>下の「案件を追加」か「テキストから取り込む」で始めましょう。' : 'タスクがありません') + '</div>';
+    }
+
+    sections.forEach((s, si) => {
+      const left = s.tasks.filter(t => t.status !== '完了').length;
+      h += '<section class="sec"><div class="sec-head"><div class="sec-name">■' + esc(s.name) +
+        '<span class="sec-count">' + (s.tasks.length ? '残り' + left + '件' : '') + '</span></div>';
+      if (mine) h += '<button class="icon-btn" data-act="sec-menu" data-si="' + si + '" aria-label="案件の編集">⋯</button>';
+      h += '</div>';
+      if (s.memo) h += '<div class="sec-memo">' + esc(s.memo) + '</div>';
+
+      groups(s).forEach(g => {
+        if (g.sub) h += '<div class="sub">［' + esc(g.sub) + '］</div>';
+        g.items.forEach(ti => { h += taskHtml(s.tasks[ti], si, ti, mine); });
+        if (mine) h += addRowHtml(si, g.sub);
+      });
+      if (mine && !s.tasks.length) h += addRowHtml(si, '');
+      h += '</section>';
+    });
+
+    if (mine) {
+      h += '<div class="bottom-actions">';
+      h += '<button class="btn" data-act="add-sec">＋ 案件を追加</button>';
+      h += '<div class="row2"><button class="btn" data-act="import">テキストから取り込む</button>';
+      h += '<button class="btn" data-act="preview">送信される文面</button></div></div>';
+    }
+    h += '</main>';
+    app.innerHTML = h;
+    window.scrollTo(0, y);
+    renderSaveState();
+
+    const c = document.getElementById('comment');
+    if (c) {
+      autoGrow(c);
+      c.addEventListener('input', () => { S.mine.comment = c.value; autoGrow(c); scheduleSave(); });
+    }
+    const ai = document.getElementById('add-input');
+    if (ai) {
+      ai.focus();
+      ai.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); commitAdd(true); }
+        if (e.key === 'Escape') { S.adding = null; render(); }
+      });
+    }
+  }
+
+  function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
+
+  // 小見出しごとのまとまり（並びは最初に出てきた順）
+  function groups(s) {
+    const out = [];
+    s.tasks.forEach((t, i) => {
+      let g = out.find(x => x.sub === (t.sub || ''));
+      if (!g) out.push(g = { sub: t.sub || '', items: [] });
+      g.items.push(i);
+    });
+    return out;
+  }
+
+  // 同じ小見出しのタスクが連続するように並べ直す
+  function normalize(s) {
+    const order = groups(s);
+    s.tasks = [].concat.apply([], order.map(g => g.items.map(i => s.tasks[i])));
+  }
+
+  const CHECK_SVG = '<svg viewBox="0 0 14 14" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>';
+
+  function taskHtml(t, si, ti, mine) {
+    const done = t.status === '完了';
+    let b = '';
+    if (t.pri) b += '<span class="badge pri">⚠️ 優先</span>';
+    if (t.status === '進行中') b += '<span class="badge doing">進行中</span>';
+    if (t.memo) b += '<span class="badge">' + esc(t.memo) + '</span>';
+    const attrs = mine ? ' data-si="' + si + '" data-ti="' + ti + '"' : '';
+    return '<div class="task' + (done ? ' done' : '') + '">' +
+      (mine ? '<button class="check" data-act="toggle"' + attrs + ' aria-label="完了にする">' + CHECK_SVG + '</button>'
+            : '<span class="check">' + CHECK_SVG + '</span>') +
+      (mine ? '<button class="task-body" data-act="edit"' + attrs + '>' : '<div class="task-body">') +
+      '<div class="task-text">' + esc(t.text) + '</div>' + (b ? '<div class="badges">' + b + '</div>' : '') +
+      (mine ? '</button>' : '</div>') + '</div>';
+  }
+
+  function addRowHtml(si, sub) {
+    if (S.adding && S.adding.si === si && S.adding.sub === sub) {
+      return '<div class="add-input-wrap"><input id="add-input" type="text" enterkeyhint="done" placeholder="タスクを入力">' +
+        '<button data-act="add-commit">追加</button></div>';
+    }
+    return '<button class="add-row" data-act="add" data-si="' + si + '" data-sub="' + esc(sub) + '">＋ 追加' + (sub ? '（' + esc(sub) + '）' : '') + '</button>';
+  }
+
+  function commitAdd(keepOpen) {
+    const input = document.getElementById('add-input');
+    const text = input ? input.value.trim() : '';
+    const a = S.adding;
+    if (text && a) {
+      const s = S.mine.sections[a.si];
+      const g = groups(s).find(x => x.sub === a.sub);
+      const at = g ? g.items[g.items.length - 1] + 1 : s.tasks.length;
+      s.tasks.splice(at, 0, { text: text, sub: a.sub, status: '', pri: false, memo: '', doneAt: 0 });
+      scheduleSave();
+    }
+    if (!keepOpen || !text) S.adding = null;
+    render();
+  }
+
+  // ===== 操作 =====
+
+  app.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act;
+    const si = Number(el.dataset.si), ti = Number(el.dataset.ti);
+    // 入力途中のタスクがあれば先に追加する（並びがずれるので、このタップはそこで終える）
+    const pending = document.getElementById('add-input');
+    if (act !== 'add-commit' && S.adding && pending) {
+      if (pending.value.trim()) { commitAdd(false); return; }
+      S.adding = null;
+      render();
+    }
+    if (act === 'view') { S.view = el.dataset.id; S.adding = null; render(); window.scrollTo(0, 0); }
+    else if (act === 'toggle') {
+      const t = S.mine.sections[si].tasks[ti];
+      if (t.status === '完了') { t.status = t.prevStatus || ''; t.doneAt = 0; }
+      else { t.prevStatus = t.status; t.status = '完了'; t.doneAt = Date.now(); }
+      scheduleSave(); render();
+    }
+    else if (act === 'edit') openTaskSheet(si, ti);
+    else if (act === 'add') { S.adding = { si: si, sub: el.dataset.sub || '' }; render(); }
+    else if (act === 'add-commit') commitAdd(true);
+    else if (act === 'sec-menu') openSectionSheet(si);
+    else if (act === 'add-sec') openSectionSheet(-1);
+    else if (act === 'rename') openNameSheet();
+    else if (act === 'import') openImportSheet();
+    else if (act === 'preview') openPreviewSheet();
+  });
+
+  // 下から出るシート
+  function openSheet(html, bind) {
+    const bg = document.createElement('div');
+    bg.className = 'sheet-bg';
+    bg.innerHTML = '<div class="sheet">' + html + '</div>';
+    document.body.appendChild(bg);
+    document.body.style.overflow = 'hidden';
+    const close = () => { bg.remove(); document.body.style.overflow = ''; };
+    bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-close]')) close(); });
+    bind(bg.querySelector('.sheet'), close);
+  }
+
+  function openTaskSheet(si, ti) {
+    const s = S.mine.sections[si];
+    const t = s.tasks[ti];
+    const subs = groups(s).map(g => g.sub).filter(Boolean);
+    let status = t.status;
+    let h = '<h2>タスクを編集</h2>';
+    h += '<div class="field"><label>タスク</label><textarea id="f-text" rows="2">' + esc(t.text) + '</textarea></div>';
+    h += '<div class="field"><label>状態</label><div class="seg" id="f-status">' +
+      ['', '進行中', '完了'].map(v => '<button data-v="' + v + '" class="' + (status === v ? 'on' : '') + '">' + (v || '未着手') + '</button>').join('') + '</div></div>';
+    h += '<label class="toggle"><input type="checkbox" id="f-pri"' + (t.pri ? ' checked' : '') + '> ⚠️ 優先タスク</label>';
+    h += '<div class="field"><label>メモ（期限など。報告ではタスクの後ろに付きます）</label><input type="text" id="f-memo" value="' + esc(t.memo) + '" placeholder="例：12/7まで"></div>';
+    h += '<div class="field"><label>案件</label><select id="f-sec">' +
+      S.mine.sections.map((x, i) => '<option value="' + i + '"' + (i === si ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></div>';
+    h += '<div class="field"><label>小見出し（なしでもOK）</label><input type="text" id="f-sub" list="f-subs" value="' + esc(t.sub) + '" placeholder="例：クラファン関連">' +
+      '<datalist id="f-subs">' + subs.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></div>';
+    h += '<div class="row2" style="margin-bottom:8px"><button class="btn" id="f-up">↑ 上へ</button><button class="btn" id="f-down">↓ 下へ</button></div>';
+    h += '<div class="actions"><button class="btn primary" id="f-save">保存</button><button class="btn danger" id="f-del">削除</button><button class="btn" data-close>キャンセル</button></div>';
+
+    openSheet(h, (sh, close) => {
+      sh.querySelectorAll('#f-status button').forEach(b => b.onclick = () => {
+        status = b.dataset.v;
+        sh.querySelectorAll('#f-status button').forEach(x => x.classList.toggle('on', x === b));
+      });
+      const move = dir => {
+        const g = groups(s).find(x => x.sub === (t.sub || ''));
+        const pos = g.items.indexOf(s.tasks.indexOf(t));
+        const other = g.items[pos + dir];
+        if (other === undefined) { toast(dir < 0 ? 'いちばん上です' : 'いちばん下です'); return; }
+        const cur = s.tasks.indexOf(t);
+        s.tasks[cur] = s.tasks[other]; s.tasks[other] = t;
+        scheduleSave(); render();
+        toast(dir < 0 ? '上へ移動しました' : '下へ移動しました');
+      };
+      sh.querySelector('#f-up').onclick = () => move(-1);
+      sh.querySelector('#f-down').onclick = () => move(1);
+      sh.querySelector('#f-save').onclick = () => {
+        const text = sh.querySelector('#f-text').value.trim();
+        if (!text) { toast('タスクを入力してください'); return; }
+        if (status === '完了' && t.status !== '完了') { t.prevStatus = t.status; t.doneAt = Date.now(); }
+        if (status !== '完了') t.doneAt = 0;
+        t.text = text; t.status = status; t.pri = sh.querySelector('#f-pri').checked;
+        t.memo = sh.querySelector('#f-memo').value.trim();
+        const newSub = sh.querySelector('#f-sub').value.trim();
+        const newSi = Number(sh.querySelector('#f-sec').value);
+        if (newSi !== si || newSub !== (t.sub || '')) {
+          s.tasks.splice(s.tasks.indexOf(t), 1);
+          t.sub = newSub;
+          const dest = S.mine.sections[newSi];
+          dest.tasks.push(t);
+          normalize(dest);
+        }
+        scheduleSave(); render(); close();
+      };
+      sh.querySelector('#f-del').onclick = () => {
+        if (!confirm('「' + t.text + '」を削除しますか？')) return;
+        s.tasks.splice(s.tasks.indexOf(t), 1);
+        scheduleSave(); render(); close();
+      };
+    });
+  }
+
+  function openSectionSheet(si) {
+    const isNew = si < 0;
+    const s = isNew ? { name: '', memo: '', tasks: [] } : S.mine.sections[si];
+    let h = '<h2>' + (isNew ? '案件を追加' : '案件を編集') + '</h2>';
+    h += '<div class="field"><label>案件名</label><input type="text" id="f-name" value="' + esc(s.name) + '" placeholder="例：Out Hedge"></div>';
+    h += '<div class="field"><label>メモ（「いったん完」など。なしでもOK）</label><input type="text" id="f-memo" value="' + esc(s.memo) + '"></div>';
+    if (!isNew) {
+      h += '<div class="field"><label>小見出しを追加（最初のタスクと一緒に）</label><input type="text" id="f-newsub" placeholder="小見出し 例：ロジ周り" style="margin-bottom:6px"><input type="text" id="f-newtask" placeholder="最初のタスク"></div>';
+      h += '<div class="row2" style="margin-bottom:8px"><button class="btn" id="f-up">↑ 上へ</button><button class="btn" id="f-down">↓ 下へ</button></div>';
+    }
+    h += '<div class="actions"><button class="btn primary" id="f-save">' + (isNew ? '追加' : '保存') + '</button>';
+    if (!isNew) h += '<button class="btn danger" id="f-del">案件ごと削除</button>';
+    h += '<button class="btn" data-close>キャンセル</button></div>';
+
+    openSheet(h, (sh, close) => {
+      if (isNew) setTimeout(() => sh.querySelector('#f-name').focus(), 50);
+      sh.querySelector('#f-save').onclick = () => {
+        const name = sh.querySelector('#f-name').value.trim();
+        if (!name) { toast('案件名を入力してください'); return; }
+        if (S.mine.sections.some(x => x !== s && x.name === name)) { toast('同じ名前の案件があります'); return; }
+        s.name = name; s.memo = sh.querySelector('#f-memo').value.trim();
+        if (isNew) {
+          S.mine.sections.push(s);
+          S.adding = { si: S.mine.sections.length - 1, sub: '' };
+        } else {
+          const sub = sh.querySelector('#f-newsub').value.trim();
+          const task = sh.querySelector('#f-newtask').value.trim();
+          if (sub && task) { s.tasks.push({ text: task, sub: sub, status: '', pri: false, memo: '', doneAt: 0 }); normalize(s); }
+          else if (sub || task) { toast('小見出しと最初のタスクを両方入れてください'); return; }
+        }
+        scheduleSave(); render(); close();
+      };
+      if (isNew) return;
+      const move = dir => {
+        const j = si + dir;
+        if (j < 0 || j >= S.mine.sections.length) { toast(dir < 0 ? 'いちばん上です' : 'いちばん下です'); return; }
+        S.mine.sections.splice(si, 1);
+        S.mine.sections.splice(j, 0, s);
+        si = j;
+        scheduleSave(); render();
+        toast(dir < 0 ? '上へ移動しました' : '下へ移動しました');
+      };
+      sh.querySelector('#f-up').onclick = () => move(-1);
+      sh.querySelector('#f-down').onclick = () => move(1);
+      sh.querySelector('#f-del').onclick = () => {
+        if (!confirm('「' + s.name + '」とタスク' + s.tasks.length + '件を削除しますか？')) return;
+        S.mine.sections.splice(S.mine.sections.indexOf(s), 1);
+        scheduleSave(); render(); close();
+      };
+    });
+  }
+
+  function openNameSheet() {
+    const h = '<h2>報告に出す名前</h2><div class="field"><input type="text" id="f-name" value="' + esc(S.mine.name) + '"></div>' +
+      '<div class="actions"><button class="btn primary" id="f-save">保存</button><button class="btn" data-close>キャンセル</button></div>';
+    openSheet(h, (sh, close) => {
+      sh.querySelector('#f-save').onclick = () => {
+        const v = sh.querySelector('#f-name').value.trim();
+        if (!v) return;
+        S.mine.name = v;
+        S.data.members.find(m => m.userId === S.data.me).name = v;
+        scheduleSave(); render(); close();
+      };
+    });
+  }
+
+  function openImportSheet() {
+    let h = '<h2>テキストから取り込む</h2>';
+    h += '<p class="hint">今LINEに送っている形式のまま貼り付けてください。「■」が案件、「［ ］」が小見出し、「・」がタスクになります。⚠️・進行中・✅ も読み取ります。</p>';
+    h += '<div class="field"><textarea id="f-text" rows="10" placeholder="■Out Hedge&#10;・タスク洗い出し 進行中&#10;・SNS UP ⚠️"></textarea></div>';
+    h += '<div id="f-result" class="hint"></div>';
+    h += '<div class="actions"><button class="btn primary" id="f-save">今のリストと置き換える</button><button class="btn" id="f-append">今のリストの後ろに足す</button><button class="btn" data-close>キャンセル</button></div>';
+    openSheet(h, (sh, close) => {
+      const ta = sh.querySelector('#f-text');
+      const result = sh.querySelector('#f-result');
+      const parsed = () => parseText(ta.value, S.mine.name);
+      ta.addEventListener('input', () => {
+        const p = parsed();
+        const n = p.sections.reduce((a, s) => a + s.tasks.length, 0);
+        result.textContent = p.sections.length ? '案件' + p.sections.length + '件・タスク' + n + '件を読み取りました' + (p.comment ? '（ひとこと：' + p.comment + '）' : '') : '';
+      });
+      const apply = replace => {
+        const p = parsed();
+        if (!p.sections.length) { toast('「■案件名」の行が見つかりません'); return; }
+        if (replace && S.mine.sections.length && !confirm('今のリストを置き換えます。よろしいですか？')) return;
+        if (replace) S.mine.sections = p.sections;
+        else p.sections.forEach(ns => {
+          const ex = S.mine.sections.find(x => x.name === ns.name);
+          if (ex) { ex.tasks = ex.tasks.concat(ns.tasks); if (ns.memo) ex.memo = ns.memo; normalize(ex); }
+          else S.mine.sections.push(ns);
+        });
+        if (p.comment) S.mine.comment = p.comment;
+        scheduleSave(); render(); close();
+        toast('取り込みました');
+      };
+      sh.querySelector('#f-save').onclick = () => apply(true);
+      sh.querySelector('#f-append').onclick = () => apply(false);
+    });
+  }
+
+  // 今の報告テキストを読み取る
+  function parseText(text, myName) {
+    const sections = [];
+    const comment = [];
+    let sec = null, sub = '';
+    text.split(/\r?\n/).forEach(raw => {
+      const line = raw.trim();
+      if (!line) return;
+      let m;
+      if ((m = line.match(/^[■□◆◇●]\s*(.+)$/))) {
+        sec = { name: m[1].trim(), memo: '', tasks: [] };
+        sections.push(sec); sub = '';
+      } else if (!sec) {
+        if (line === myName || /^[※＊*]/.test(line) || /^[━\-=]+$/.test(line)) return;
+        comment.push(line);
+      } else if ((m = line.match(/^[［\[【〔(（]\s*(.+?)\s*[］\]】〕)）]$/))) {
+        sub = m[1];
+      } else if ((m = line.match(/^[・･\-*•]\s*(.+)$/))) {
+        sec.tasks.push(parseTask(m[1], sub));
+      } else {
+        sec.memo = sec.memo ? sec.memo + ' ' + line : line;
+      }
+    });
+    return { sections: sections, comment: comment.join('\n') };
+  }
+
+  function parseTask(s, sub) {
+    const t = { text: '', sub: sub, status: '', pri: false, memo: '', doneAt: 0 };
+    if (/⚠️|⚠/.test(s)) { t.pri = true; s = s.replace(/\s*⚠️?\s*/g, ' '); }
+    if (/✅|☑️|✔️?/.test(s)) { t.status = '完了'; t.doneAt = Date.now(); s = s.replace(/\s*(✅|☑️|✔️?)\s*/g, ' '); }
+    s = s.trim();
+    let m;
+    if (!t.status && (m = s.match(/^(.+?)\s+(進行中|進)$/))) { t.status = '進行中'; s = m[1]; }
+    if ((m = s.match(/^(.+?)\s+(\d{1,2}\/\d{1,2}(?:\([^)]*\))?\s*(?:まで|〆|締切)?)$/))) { t.memo = m[2]; s = m[1]; }
+    t.text = s.trim();
+    return t;
+  }
+
+  async function openPreviewSheet() {
+    if (S.dirty || S.saving) { toast('保存してから表示します'); clearTimeout(S.saveTimer); await save(); }
+    openSheet('<h2>送信される文面（現時点）</h2><pre class="preview" id="f-pre">読み込み中…</pre><div class="actions"><button class="btn" data-close>閉じる</button></div>', async sh => {
+      try {
+        const res = await api({ action: 'preview' });
+        sh.querySelector('#f-pre').textContent = res.text;
+      } catch (e) {
+        sh.querySelector('#f-pre').textContent = e.message;
+      }
+    });
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    let el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
+    el.textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.remove(), 2200);
+  }
+
+  // ===== 動作確認用（?mock を付けて開くと、サーバーなしで動く） =====
+
+  let MOCK_DB = null;
+  function mockApi(body) {
+    if (!MOCK_DB) {
+      const sample = parseText('YAMADAI\n寝落ちました🙏🏼\n\n※ = 優先タスク\n\n■Out Hedge\n・タスク洗い出し 進行中\n・ヒナノさんと支払いについて連携\n・SNS UP\n\n■ONE\'S\nいったん完\n\n■USBN\n［クラファン関連］\n・リターン管理 進行中\n・各リターン案内文など叩く ⚠️\n・メール ⚠️\n\n［ロジ周り］\n・リリース 進行中\n・写真\n\n■NXG GAMES\n・写真納品 12/7まで\n\n■JJRU企画広報\n・12月スケジュール ✅\n・イントラ投稿作成', 'YAMADAI');
+      MOCK_DB = {
+        me: 'U1', sendTime: '23:59', lastSentAt: Date.now() - 3600e3,
+        members: [
+          { userId: 'U1', name: 'YAMADAI', comment: sample.comment, commentAt: Date.now(), updatedAt: Date.now(), sections: sample.sections },
+          { userId: 'U2', name: 'ヒナノ', comment: '', commentAt: 0, updatedAt: 0, sections: [{ name: 'Out Hedge', memo: '', tasks: [{ text: '支払い確認', sub: '', status: '進行中', pri: true, memo: '', doneAt: 0 }] }] },
+        ],
+      };
+    }
+    return new Promise(resolve => setTimeout(() => {
+      if (body.action === 'load') resolve({ ok: true, data: JSON.parse(JSON.stringify(MOCK_DB)) });
+      else if (body.action === 'save') {
+        const me = MOCK_DB.members[0];
+        me.name = body.name; me.comment = body.comment; me.sections = JSON.parse(JSON.stringify(body.sections));
+        resolve({ ok: true });
+      } else if (body.action === 'preview') {
+        resolve({ ok: true, text: '（動作確認モードでは、サーバーで作る文面は出ません）' });
+      }
+    }, 250));
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>
