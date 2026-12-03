@@ -1,5 +1,1 @@
-// セットアップ時にここを書き換える
-window.TASK_CONFIG = {
-  LIFF_ID: '',  // LINE Developers の LIFF ID（例 2001234567-AbCdEfGh）
-  API_URL: '',  // GAS ウェブアプリのURL（/exec で終わるもの）
-};
+window.TASK_CONFIG = { LIFF_ID: '2012964119-v9Ao5sPi', API_URL: 'https://script.google.com/macros/s/AKfycbxbPmu14Ay2ga_x6o35jAu6TWkngsvFtrvQXDYMd8D0ccnknB1dFPs50c0Y2PNfcr0ZLA/exec' };
